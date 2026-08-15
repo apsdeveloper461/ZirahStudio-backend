@@ -134,7 +134,7 @@ function asReviews(value: unknown): ReviewItem[] {
   }
   if (!Array.isArray(next)) return []
   return next
-    .map((item) => {
+    .map((item): ReviewItem | null => {
       if (!item || typeof item !== 'object') return null
       const row = item as {
         name?: unknown
@@ -147,15 +147,16 @@ function asReviews(value: unknown): ReviewItem[] {
       const name = String(row.name || 'Customer').trim() || 'Customer'
       const images = asStringArray(row.images)
       if (!comment && !images.length) return null
-      return {
+      const review: ReviewItem = {
         name,
         rating: Math.min(5, Math.max(1, Math.round(asNumber(row.rating, 5)))),
         comment,
         images,
-        created_at: row.created_at ? String(row.created_at) : undefined,
       }
+      if (row.created_at) review.created_at = String(row.created_at)
+      return review
     })
-    .filter((item): item is ReviewItem => Boolean(item))
+    .filter((item): item is ReviewItem => item !== null)
 }
 
 function asColors(value: unknown): { name: string; value: string }[] {
