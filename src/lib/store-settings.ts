@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { getSupabase } from './supabase.ts'
+import { getSupabase } from './supabase.js'
 
 const FILE = resolve(process.cwd(), '.data', 'store-config.json')
 

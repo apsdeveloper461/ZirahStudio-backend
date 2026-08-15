@@ -1,8 +1,8 @@
 import { Router } from 'express'
-import { getCustomerFromRequest } from '../lib/customer.ts'
-import { customerPurchasedProduct, customerReviewedProduct } from '../lib/purchases.ts'
-import { loadStoreSettings } from '../lib/store-settings.ts'
-import { getSupabase } from '../lib/supabase.ts'
+import { getCustomerFromRequest } from '../lib/customer.js'
+import { customerPurchasedProduct, customerReviewedProduct } from '../lib/purchases.js'
+import { loadStoreSettings } from '../lib/store-settings.js'
+import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 

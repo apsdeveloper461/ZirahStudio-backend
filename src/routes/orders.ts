@@ -1,9 +1,9 @@
 import { Router } from 'express'
-import { getCustomerFromRequest } from '../lib/customer.ts'
-import { hashPassword, lastSixDigits } from '../lib/password.ts'
-import { getSupabase } from '../lib/supabase.ts'
-import { loadStoreSettings } from '../lib/store-settings.ts'
-import { quoteCoupon } from './coupons.ts'
+import { getCustomerFromRequest } from '../lib/customer.js'
+import { hashPassword, lastSixDigits } from '../lib/password.js'
+import { getSupabase } from '../lib/supabase.js'
+import { loadStoreSettings } from '../lib/store-settings.js'
+import { quoteCoupon } from './coupons.js'
 
 const router = Router()
 const SHIPPING_FEE = 250

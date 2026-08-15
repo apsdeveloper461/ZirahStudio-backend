@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { getStorageBucket, getSupabase } from '../lib/supabase.ts'
+import { getStorageBucket, getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 

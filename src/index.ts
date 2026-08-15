@@ -1,21 +1,21 @@
 import express from 'express'
-import { cors } from './middleware/cors.ts'
-import authRouter from './routes/auth.ts'
-import categoriesRouter from './routes/categories.ts'
-import productsRouter from './routes/products.ts'
-import uploadsRouter from './routes/uploads.ts'
-import newsletterRouter from './routes/newsletter.ts'
-import shopRouter from './routes/shop.ts'
-import ordersRouter from './routes/orders.ts'
-import settingsRouter from './routes/settings.ts'
-import couponsRouter from './routes/coupons.ts'
-import customersRouter from './routes/customers.ts'
-import accountRouter from './routes/account.ts'
-import notificationsRouter from './routes/notifications.ts'
-import reviewsRouter from './routes/reviews.ts'
-import salesRouter from './routes/sales.ts'
-import reportsRouter from './routes/reports.ts'
-import visitsRouter from './routes/visits.ts'
+import { cors } from './middleware/cors.js'
+import authRouter from './routes/auth.js'
+import categoriesRouter from './routes/categories.js'
+import productsRouter from './routes/products.js'
+import uploadsRouter from './routes/uploads.js'
+import newsletterRouter from './routes/newsletter.js'
+import shopRouter from './routes/shop.js'
+import ordersRouter from './routes/orders.js'
+import settingsRouter from './routes/settings.js'
+import couponsRouter from './routes/coupons.js'
+import customersRouter from './routes/customers.js'
+import accountRouter from './routes/account.js'
+import notificationsRouter from './routes/notifications.js'
+import reviewsRouter from './routes/reviews.js'
+import salesRouter from './routes/sales.js'
+import reportsRouter from './routes/reports.js'
+import visitsRouter from './routes/visits.js'
 
 const app = express()
 
@@ -23,6 +23,9 @@ app.use(cors)
 app.use(express.json({ limit: '10mb' }))
 
 app.get('/healthz', (_req, res) => {
+  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() })
+})
+app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() })
 })
 

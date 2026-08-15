@@ -1,6 +1,6 @@
-import app from './index.ts'
-import { loadEnv } from './config/env.ts'
-import { connectSupabase } from './lib/supabase.ts'
+import app from './index.js'
+import { loadEnv } from './config/env.js'
+import { connectSupabase } from './lib/supabase.js'
 
 loadEnv()
 

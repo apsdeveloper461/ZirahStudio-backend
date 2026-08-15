@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { getSupabase } from '../lib/supabase.ts'
+import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 const COLORS = ['#e91e63', '#8b5cf6', '#3b82f6', '#f59e0b', '#16a34a', '#9ca3af', '#dc2626']

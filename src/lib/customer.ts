@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import { getSupabase } from './supabase.ts'
+import { getSupabase } from './supabase.js'
 
 export type Customer = {
   id: string

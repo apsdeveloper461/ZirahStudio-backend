@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { getSupabase } from '../lib/supabase.ts'
+import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 const TONES = ['#fce7f3', '#ffedd5', '#ede9fe', '#dcfce7', '#e0f2fe']

@@ -4,7 +4,7 @@ import {
   publicSettings,
   saveStoreSettings,
   type StoreSettings,
-} from '../lib/store-settings.ts'
+} from '../lib/store-settings.js'
 
 const router = Router()
 

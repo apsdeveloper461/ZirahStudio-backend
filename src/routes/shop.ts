@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import { getCustomerFromRequest } from '../lib/customer.ts'
-import { getSupabase } from '../lib/supabase.ts'
+import { getCustomerFromRequest } from '../lib/customer.js'
+import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Router } from 'express'
-import { getSupabase } from '../lib/supabase.ts'
+import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 const COLORS = ['#e91e63', '#8b5cf6', '#3b82f6', '#f59e0b', '#16a34a']

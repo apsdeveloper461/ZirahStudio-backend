@@ -1,5 +1,5 @@
-import { getSupabase } from './supabase.ts'
-import type { Customer } from './customer.ts'
+import { getSupabase } from './supabase.js'
+import type { Customer } from './customer.js'
 
 const BLOCKED = new Set(['Cancelled', 'Refunded'])
 export const TRACK_STEPS = [
