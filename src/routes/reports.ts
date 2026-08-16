@@ -57,6 +57,16 @@ function percent(part: number, total: number) {
   return Math.round((part / total) * 1000) / 10
 }
 
+function percentChange(current: number, previous: number) {
+  if (!previous && !current) return { change: '0%', up: true }
+  if (!previous) return { change: '+100%', up: true }
+  const pct = Math.round(((current - previous) / previous) * 1000) / 10
+  return {
+    change: `${pct > 0 ? '+' : ''}${pct}%`,
+    up: pct >= 0,
+  }
+}
+
 router.get('/', async (_req, res) => {
   try {
     const supabase = getSupabase()
@@ -213,9 +223,32 @@ router.get('/', async (_req, res) => {
 
     const weekAgo = new Date()
     weekAgo.setDate(weekAgo.getDate() - 7)
+    const twoWeeksAgo = new Date()
+    twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14)
+    const weekStart = weekAgo.getTime()
+    const prevStart = twoWeeksAgo.getTime()
+    const now = Date.now()
+
+    const thisWeekOrders = valid.filter((row) => {
+      const t = new Date(String(row.created_at)).getTime()
+      return t >= weekStart && t <= now
+    })
+    const prevWeekOrders = valid.filter((row) => {
+      const t = new Date(String(row.created_at)).getTime()
+      return t >= prevStart && t < weekStart
+    })
+    const thisWeekSales = thisWeekOrders.reduce((sum, row) => sum + Number(row.total || 0), 0)
+    const prevWeekSales = prevWeekOrders.reduce((sum, row) => sum + Number(row.total || 0), 0)
     const newCustomers = customers.filter(
-      (row) => new Date(String(row.created_at)).getTime() >= weekAgo.getTime(),
+      (row) => new Date(String(row.created_at)).getTime() >= weekStart,
     ).length
+    const prevCustomers = customers.filter((row) => {
+      const t = new Date(String(row.created_at)).getTime()
+      return t >= prevStart && t < weekStart
+    }).length
+    const salesTrend = percentChange(thisWeekSales, prevWeekSales)
+    const ordersTrend = percentChange(thisWeekOrders.length, prevWeekOrders.length)
+    const customersTrend = percentChange(newCustomers, prevCustomers)
     const ordersByCustomer = new Map<string, number>()
     for (const row of valid) {
       const key = String(row.customer_id || row.email || '')
@@ -239,20 +272,20 @@ router.get('/', async (_req, res) => {
         {
           title: 'Total Revenue',
           value: pkr(revenue),
-          change: `${valid.length} orders`,
-          up: true,
+          change: salesTrend.change,
+          up: salesTrend.up,
         },
         {
           title: 'Total Orders',
           value: String(orders.length),
-          change: `${valid.length} completed`,
-          up: true,
+          change: ordersTrend.change,
+          up: ordersTrend.up,
         },
         {
           title: 'Total Customers',
           value: String(customers.length),
-          change: `${newCustomers} new this week`,
-          up: true,
+          change: customersTrend.change,
+          up: customersTrend.up,
         },
         {
           title: 'Average Order Value',
