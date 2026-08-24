@@ -3,12 +3,18 @@ import { getStorageBucket, getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 
-const allowedTypes = new Set([
+const imageTypes = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
   'image/gif',
   'image/svg+xml',
+])
+
+const videoTypes = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
 ])
 
 function safeName(name: string) {
@@ -20,26 +26,34 @@ function safeName(name: string) {
 
 router.post('/', async (req, res) => {
   try {
-    const fileName = String(req.body?.fileName || 'image.png')
+    const fileName = String(req.body?.fileName || 'file')
     const contentType = String(req.body?.contentType || '')
     const data = String(req.body?.data || '')
+    const isVideo = videoTypes.has(contentType)
+    const isImage = imageTypes.has(contentType)
 
     if (!data) {
-      res.status(400).json({ error: 'Image data is missing' })
+      res.status(400).json({ error: 'File data is missing' })
       return
     }
-    if (!allowedTypes.has(contentType)) {
-      res.status(400).json({ error: 'Only PNG, JPG, WEBP, GIF or SVG images are allowed' })
+    if (!isImage && !isVideo) {
+      res.status(400).json({
+        error: 'Only PNG, JPG, WEBP, GIF, SVG images or MP4, WEBM, MOV videos are allowed',
+      })
       return
     }
 
     const buffer = Buffer.from(data, 'base64')
     if (!buffer.length) {
-      res.status(400).json({ error: 'Image could not be read' })
+      res.status(400).json({ error: 'File could not be read' })
       return
     }
-    if (buffer.length > 8 * 1024 * 1024) {
-      res.status(400).json({ error: 'Image must be 8MB or smaller' })
+
+    const maxBytes = isVideo ? 25 * 1024 * 1024 : 8 * 1024 * 1024
+    if (buffer.length > maxBytes) {
+      res.status(400).json({
+        error: isVideo ? 'Video must be 25MB or smaller' : 'Image must be 8MB or smaller',
+      })
       return
     }
 
@@ -62,7 +76,7 @@ router.post('/', async (req, res) => {
     const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path)
     res.status(201).json({ url: pub.publicUrl, path })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to upload image'
+    const message = error instanceof Error ? error.message : 'Failed to upload file'
     res.status(500).json({ error: message })
   }
 })

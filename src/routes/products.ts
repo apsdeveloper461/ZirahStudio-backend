@@ -75,6 +75,27 @@ function unique(list: string[]) {
   return [...new Set(list.map((item) => item.trim()).filter(Boolean))]
 }
 
+function asVideos(videos: unknown, videoUrl?: string | null): string[] {
+  const fromCol = asStringArray(videos)
+  if (fromCol.length) return unique(fromCol)
+  const raw = String(videoUrl || '').trim()
+  if (!raw) return []
+  if (raw.startsWith('[')) {
+    try {
+      return unique(asStringArray(JSON.parse(raw)))
+    } catch {
+      return [raw]
+    }
+  }
+  return [raw]
+}
+
+function encodeVideos(list: string[]) {
+  const videos = unique(list)
+  if (!videos.length) return null
+  return videos.length === 1 ? videos[0] : JSON.stringify(videos)
+}
+
 function splitOldSizes(list: string[]) {
   const bands: string[] = []
   const letters: string[] = []
@@ -223,6 +244,7 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
   const images = asStringArray(row.images)
   const imageUrl = row.image_url || images[0] || null
   const sizeGroups = asSizeGroups(row.sizes)
+  const videos = asVideos((row as ProductRow & { videos?: unknown }).videos, row.video_url)
 
   return {
     id: row.id,
@@ -238,7 +260,8 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
     parent_category_slug: parent?.slug ?? null,
     image_url: imageUrl,
     images: imageUrl && !images.includes(imageUrl) ? [imageUrl, ...images] : images,
-    video_url: row.video_url,
+    videos,
+    video_url: videos[0] || null,
     price: asNumber(row.price),
     sale_price: asNullableNumber(row.sale_price),
     cost_price: asNullableNumber(row.cost_price),
@@ -380,6 +403,9 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
   const sku = String(body?.sku || '').trim() || null
   const images = asStringArray(body?.images)
   const imageUrl = (body?.image_url as string) || images[0] || null
+  const videos = asStringArray(body?.videos).length
+    ? asStringArray(body?.videos)
+    : asVideos(null, body?.video_url as string)
 
   const payload: Record<string, unknown> = {
     name,
@@ -390,7 +416,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     category_id: body?.category_id || null,
     image_url: imageUrl,
     images,
-    video_url: body?.video_url || null,
+    video_url: encodeVideos(videos),
     price: asNumber(body?.price),
     sale_price: asNullableNumber(body?.sale_price),
     cost_price: asNullableNumber(body?.cost_price),
