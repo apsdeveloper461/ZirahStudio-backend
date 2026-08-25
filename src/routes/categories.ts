@@ -75,6 +75,45 @@ router.get('/', async (req, res) => {
   }
 })
 
+router.post('/bulk', async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids)
+      ? [...new Set(req.body.ids.map((id: unknown) => String(id || '').trim()).filter(Boolean))]
+      : []
+    const action = String(req.body?.action || '')
+
+    if (!ids.length) {
+      res.status(400).json({ error: 'Select at least one category' })
+      return
+    }
+    if (!['activate', 'deactivate', 'delete'].includes(action)) {
+      res.status(400).json({ error: 'Invalid action' })
+      return
+    }
+
+    const supabase = getSupabase()
+
+    if (action === 'delete') {
+      const { error } = await supabase.from('categories').delete().in('id', ids)
+      if (error) throw error
+      res.json({ ok: true, count: ids.length })
+      return
+    }
+
+    const status = action === 'activate' ? 'Active' : 'Inactive'
+    const { error } = await supabase
+      .from('categories')
+      .update({ status, updated_at: new Date().toISOString() })
+      .in('id', ids)
+
+    if (error) throw error
+    res.json({ ok: true, count: ids.length, status })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to update categories'
+    res.status(500).json({ error: message })
+  }
+})
+
 router.get('/:id', async (req, res) => {
   try {
     const all = await loadAll()

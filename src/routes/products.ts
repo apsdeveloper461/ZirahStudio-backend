@@ -136,6 +136,20 @@ function asSizeGroups(value: unknown, bands?: unknown, letters?: unknown) {
   return splitOldSizes(asStringArray(value))
 }
 
+function readCategoryIds(row: ProductRow): string[] {
+  const fromSizes =
+    row.sizes && typeof row.sizes === 'object' && !Array.isArray(row.sizes)
+      ? asStringArray((row.sizes as { category_ids?: unknown }).category_ids)
+      : []
+  return unique([row.category_id || '', ...fromSizes])
+}
+
+function linksForIds(ids: string[], all: CategoryJoin[]) {
+  return ids
+    .map((id) => all.find((item) => item.id === id))
+    .filter((item): item is CategoryJoin => Boolean(item))
+}
+
 type ReviewItem = {
   name: string
   rating: number
@@ -236,10 +250,20 @@ function categoryOf(row: ProductRow): CategoryJoin | null {
 }
 
 function mapRow(row: ProductRow, parents: CategoryJoin[]) {
-  const category = categoryOf(row)
+  const categoryIds = readCategoryIds(row)
+  const links = linksForIds(categoryIds, parents)
+  const category = links[0] || categoryOf(row)
   const parent = category?.parent_id
     ? parents.find((item) => item.id === category.parent_id)
     : null
+  const parentSlugs = unique(
+    links
+      .map((item) =>
+        item.parent_id
+          ? parents.find((rowItem) => rowItem.id === item.parent_id)?.slug || ''
+          : item.slug,
+      ),
+  )
 
   const images = asStringArray(row.images)
   const imageUrl = row.image_url || images[0] || null
@@ -253,7 +277,11 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
     sku: row.sku,
     description: row.description,
     short_description: row.short_description,
-    category_id: row.category_id,
+    category_id: category?.id || row.category_id,
+    category_ids: categoryIds,
+    category_links: links,
+    category_slugs: unique(links.map((item) => item.slug)),
+    parent_slugs: parentSlugs,
     category_name: category?.name ?? null,
     category_slug: category?.slug ?? null,
     parent_category_name: parent?.name ?? null,
@@ -406,6 +434,11 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
   const videos = asStringArray(body?.videos).length
     ? asStringArray(body?.videos)
     : asVideos(null, body?.video_url as string)
+  const categoryIds = unique([
+    ...asStringArray(body?.category_ids),
+    String(body?.category_id || ''),
+  ])
+  const sizeGroups = asSizeGroups(body?.sizes, body?.size_bands, body?.size_letters)
 
   const payload: Record<string, unknown> = {
     name,
@@ -413,7 +446,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     sku,
     description: String(body?.description || ''),
     short_description: String(body?.short_description || ''),
-    category_id: body?.category_id || null,
+    category_id: (body?.category_id as string) || categoryIds[0] || null,
     image_url: imageUrl,
     images,
     video_url: encodeVideos(videos),
@@ -425,7 +458,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     low_stock_threshold: asNumber(body?.low_stock_threshold, 10),
     allow_backorders: Boolean(body?.allow_backorders),
     status: String(body?.status || 'Active'),
-    sizes: asSizeGroups(body?.sizes, body?.size_bands, body?.size_letters),
+    sizes: { ...sizeGroups, category_ids: categoryIds },
     colors: asColors(body?.colors),
     features: asStringArray(body?.features),
     highlights: asStringArray(body?.highlights),
@@ -466,17 +499,27 @@ router.get('/', async (req, res) => {
 
     let filtered = rows
     if (status) filtered = filtered.filter((item) => item.status === status)
-    if (categoryId) filtered = filtered.filter((item) => item.category_id === categoryId)
+    if (categoryId) {
+      const childIds = parents
+        .filter((item) => item.parent_id === categoryId)
+        .map((item) => item.id)
+      filtered = filtered.filter((item) => {
+        const ids = readCategoryIds(item)
+        return ids.includes(categoryId) || ids.some((id) => childIds.includes(id))
+      })
+    }
 
     const items = filtered.map((row) => mapRow(row, parents))
-    const bySlug = subSlug
-      ? items.filter((item) => item.category_slug === subSlug)
-      : categorySlug
-        ? items.filter(
-            (item) =>
-              item.category_slug === categorySlug || item.parent_category_slug === categorySlug,
-          )
-        : items
+    const bySlug = items.filter((item) => {
+      if (subSlug) return item.category_slugs.includes(subSlug)
+      if (categorySlug) {
+        return (
+          item.category_slugs.includes(categorySlug) ||
+          item.parent_slugs.includes(categorySlug)
+        )
+      }
+      return true
+    })
 
     const realByProduct = await loadRealReviewsByProduct(bySlug.map((item) => item.id))
     const withReviews = bySlug.map((item) => {
