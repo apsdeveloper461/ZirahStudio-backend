@@ -144,6 +144,26 @@ function readCategoryIds(row: ProductRow): string[] {
   return unique([row.category_id || '', ...fromSizes])
 }
 
+function readPack(value: unknown): { pack_qty: number | null; pack_display: 'unit' | 'pack' | null } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { pack_qty: null, pack_display: null }
+  }
+  const row = value as { pack_qty?: unknown; pack_display?: unknown }
+  const qty = Math.floor(Number(row.pack_qty))
+  if (!Number.isFinite(qty) || qty < 2) {
+    return { pack_qty: null, pack_display: null }
+  }
+  return {
+    pack_qty: qty,
+    pack_display: row.pack_display === 'unit' ? 'unit' : 'pack',
+  }
+}
+
+function readSocialContent(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
+  return String((value as { social_content?: unknown }).social_content || '').trim()
+}
+
 function linksForIds(ids: string[], all: CategoryJoin[]) {
   return ids
     .map((id) => all.find((item) => item.id === id))
@@ -268,6 +288,8 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
   const images = asStringArray(row.images)
   const imageUrl = row.image_url || images[0] || null
   const sizeGroups = asSizeGroups(row.sizes)
+  const pack = readPack(row.sizes)
+  const socialContent = readSocialContent(row.sizes)
   const videos = asVideos((row as ProductRow & { videos?: unknown }).videos, row.video_url)
 
   return {
@@ -301,6 +323,9 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
     size_bands: sizeGroups.bands,
     size_letters: sizeGroups.letters,
     sizes: unique([...sizeGroups.bands, ...sizeGroups.letters]),
+    pack_qty: pack.pack_qty,
+    pack_display: pack.pack_display,
+    social_content: socialContent,
     colors: asColors(row.colors),
     features: asStringArray(row.features),
     highlights: asStringArray(row.highlights),
@@ -439,6 +464,11 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     String(body?.category_id || ''),
   ])
   const sizeGroups = asSizeGroups(body?.sizes, body?.size_bands, body?.size_letters)
+  const pack = readPack({
+    pack_qty: body?.pack_qty,
+    pack_display: body?.pack_display,
+  })
+  const socialContent = String(body?.social_content || '').trim().slice(0, 4000)
 
   const payload: Record<string, unknown> = {
     name,
@@ -458,7 +488,14 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     low_stock_threshold: asNumber(body?.low_stock_threshold, 10),
     allow_backorders: Boolean(body?.allow_backorders),
     status: String(body?.status || 'Active'),
-    sizes: { ...sizeGroups, category_ids: categoryIds },
+    sizes: {
+      ...sizeGroups,
+      category_ids: categoryIds,
+      ...(pack.pack_qty
+        ? { pack_qty: pack.pack_qty, pack_display: pack.pack_display }
+        : {}),
+      ...(socialContent ? { social_content: socialContent } : {}),
+    },
     colors: asColors(body?.colors),
     features: asStringArray(body?.features),
     highlights: asStringArray(body?.highlights),
