@@ -16,6 +16,7 @@ import reviewsRouter from './routes/reviews.js'
 import salesRouter from './routes/sales.js'
 import reportsRouter from './routes/reports.js'
 import visitsRouter from './routes/visits.js'
+import contactRouter from './routes/contact.js'
 
 const app = express()
 
@@ -45,5 +46,6 @@ app.use('/api/reviews', reviewsRouter)
 app.use('/api/sales', salesRouter)
 app.use('/api/reports', reportsRouter)
 app.use('/api/visits', visitsRouter)
+app.use('/api/contact', contactRouter)
 
 export default app

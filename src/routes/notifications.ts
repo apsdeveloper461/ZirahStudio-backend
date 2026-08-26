@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { listContactMessages } from '../lib/contact-messages.js'
 import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
@@ -92,7 +93,29 @@ router.get('/', async (_req, res) => {
         }
       })
 
-    const items = [...orders, ...customers, ...users, ...reviews, ...coupons].sort(
+    let contacts: {
+      id: string
+      type: 'contact'
+      title: string
+      detail: string
+      href: string
+      createdAt: string
+    }[] = []
+    try {
+      const messages = await listContactMessages()
+      contacts = messages.slice(0, 40).map((item) => ({
+        id: `contact:${item.id}`,
+        type: 'contact' as const,
+        title: `Message from ${item.name}`,
+        detail: item.subjectLabel,
+        href: '/messages',
+        createdAt: item.createdAt,
+      }))
+    } catch {
+      contacts = []
+    }
+
+    const items = [...orders, ...customers, ...users, ...reviews, ...coupons, ...contacts].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     )
 
@@ -104,6 +127,7 @@ router.get('/', async (_req, res) => {
         users: users.length,
         coupons: coupons.length,
         reviews: reviews.length,
+        messages: contacts.length,
       },
     })
   } catch (error) {
