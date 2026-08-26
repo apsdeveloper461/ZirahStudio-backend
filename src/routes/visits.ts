@@ -1,11 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { Router } from 'express'
+import { readDataJson, writeDataJson } from '../lib/data-file.js'
 import { getSupabase } from '../lib/supabase.js'
 
 const router = Router()
 const COLORS = ['#e91e63', '#8b5cf6', '#3b82f6', '#f59e0b', '#16a34a']
-const FILE = resolve(process.cwd(), '.data', 'site-visits.json')
+const FILE_NAME = 'site-visits.json'
 
 type VisitRow = {
   path: string
@@ -27,19 +26,13 @@ function missingTable(error: { message?: string; code?: string } | null) {
 }
 
 function readFileVisits(): VisitRow[] {
-  if (!existsSync(FILE)) return []
-  try {
-    return JSON.parse(readFileSync(FILE, 'utf8')) as VisitRow[]
-  } catch {
-    return []
-  }
+  const rows = readDataJson<unknown>(FILE_NAME, [])
+  return Array.isArray(rows) ? (rows as VisitRow[]) : []
 }
 
 function writeFileVisit(row: VisitRow) {
-  const dir = resolve(process.cwd(), '.data')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   const rows = [...readFileVisits(), row].slice(-5000)
-  writeFileSync(FILE, JSON.stringify(rows))
+  writeDataJson(FILE_NAME, rows)
 }
 
 function percent(part: number, total: number) {
@@ -107,10 +100,14 @@ router.post('/', async (req, res) => {
       device: deviceFromAgent(String(req.headers['user-agent'] || '')),
       country: countryFromTimezone(timezone),
     }
-    writeFileVisit({ ...row, created_at: new Date().toISOString() })
+    const saved = {
+      ...row,
+      created_at: new Date().toISOString(),
+    }
+    writeFileVisit(saved)
     const { error } = await getSupabase().from('site_visits').insert(row)
     if (error && !missingTable(error)) {
-      // file already saved
+      console.error('site_visits insert failed:', error.message)
     }
     res.status(201).json({ ok: true })
   } catch (error) {

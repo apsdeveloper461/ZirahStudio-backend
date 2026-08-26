@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readDataJson, writeDataJson } from './data-file.js'
+import { getSettingsRow } from './store-settings.js'
 import { getSupabase } from './supabase.js'
 
 export type ContactMessage = {
@@ -16,7 +16,7 @@ export type ContactMessage = {
   createdAt: string
 }
 
-const FILE = resolve(process.cwd(), '.data', 'contact-messages.json')
+const FILE_NAME = 'contact-messages.json'
 
 export const SUBJECT_LABELS: Record<string, string> = {
   order: 'Order help',
@@ -27,20 +27,17 @@ export const SUBJECT_LABELS: Record<string, string> = {
   other: 'Other',
 }
 
+function asMessages(value: unknown): ContactMessage[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item) => item && typeof item === 'object') as ContactMessage[]
+}
+
 function readFileItems(): ContactMessage[] {
-  if (!existsSync(FILE)) return []
-  try {
-    const raw = JSON.parse(readFileSync(FILE, 'utf8')) as unknown
-    return Array.isArray(raw) ? (raw as ContactMessage[]) : []
-  } catch {
-    return []
-  }
+  return asMessages(readDataJson<unknown>(FILE_NAME, []))
 }
 
 function writeFileItems(items: ContactMessage[]) {
-  const dir = resolve(process.cwd(), '.data')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(FILE, JSON.stringify(items, null, 2))
+  writeDataJson(FILE_NAME, items)
 }
 
 function mapRow(row: Record<string, unknown>): ContactMessage {
@@ -61,6 +58,30 @@ function mapRow(row: Record<string, unknown>): ContactMessage {
   }
 }
 
+async function readSettingsItems(): Promise<ContactMessage[] | null> {
+  try {
+    const row = await getSettingsRow()
+    const config = row?.config
+    if (!config || typeof config !== 'object') return []
+    return asMessages((config as { _contactMessages?: unknown })._contactMessages)
+  } catch {
+    return null
+  }
+}
+
+async function writeSettingsItems(items: ContactMessage[]) {
+  const row = await getSettingsRow()
+  const config =
+    row?.config && typeof row.config === 'object' && !Array.isArray(row.config)
+      ? (row.config as Record<string, unknown>)
+      : {}
+  const { error } = await getSupabase()
+    .from('store_settings')
+    .update({ config: { ...config, _contactMessages: items } })
+    .eq('id', 1)
+  if (error) throw error
+}
+
 export async function listContactMessages(): Promise<ContactMessage[]> {
   try {
     const { data, error } = await getSupabase()
@@ -71,6 +92,12 @@ export async function listContactMessages(): Promise<ContactMessage[]> {
   } catch {
     // table may not exist yet
   }
+
+  const fromSettings = await readSettingsItems()
+  if (fromSettings) {
+    return [...fromSettings].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
   return readFileItems().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
@@ -109,7 +136,15 @@ export async function createContactMessage(input: {
       .single()
     if (!error && data) return mapRow(data as Record<string, unknown>)
   } catch {
-    // fall through to file store
+    // fall through
+  }
+
+  try {
+    const current = (await readSettingsItems()) || []
+    await writeSettingsItems([item, ...current])
+    return item
+  } catch {
+    // fall through to file
   }
 
   writeFileItems([item, ...readFileItems()])
@@ -130,12 +165,24 @@ export async function saveContactReply(id: string, reply: string): Promise<Conta
     // fall through
   }
 
-  const items = readFileItems()
-  const next = items.map((item) =>
-    item.id === id
-      ? { ...item, status: 'Replied' as const, reply, repliedAt }
-      : item,
-  )
+  const patch = (items: ContactMessage[]) =>
+    items.map((item) =>
+      item.id === id ? { ...item, status: 'Replied' as const, reply, repliedAt } : item,
+    )
+
+  try {
+    const current = (await readSettingsItems()) || []
+    const next = patch(current)
+    const found = next.find((item) => item.id === id) || null
+    if (found) {
+      await writeSettingsItems(next)
+      return found
+    }
+  } catch {
+    // fall through
+  }
+
+  const next = patch(readFileItems())
   const found = next.find((item) => item.id === id) || null
   if (found) writeFileItems(next)
   return found

@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readDataJson, writeDataJson } from './data-file.js'
 import { getSupabase } from './supabase.js'
 
-const FILE = resolve(process.cwd(), '.data', 'store-config.json')
+const FILE_NAME = 'store-config.json'
 
 export type StoreSettings = {
   siteName: string
@@ -111,19 +110,12 @@ export const defaultSettings: StoreSettings = {
 }
 
 function readFileConfig(): Partial<StoreSettings> {
-  if (!existsSync(FILE)) return {}
-  try {
-    return JSON.parse(readFileSync(FILE, 'utf8')) as Partial<StoreSettings>
-  } catch {
-    return {}
-  }
+  return readDataJson<Partial<StoreSettings>>(FILE_NAME, {})
 }
 
 function writeFileConfig(value: StoreSettings) {
-  const dir = resolve(process.cwd(), '.data')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   const { adminEmail, adminName, adminPhone, smtpHost, smtpPort, ...publicish } = value
-  writeFileSync(FILE, JSON.stringify({ ...publicish, adminEmail, adminName, adminPhone, smtpHost, smtpPort }))
+  writeDataJson(FILE_NAME, { ...publicish, adminEmail, adminName, adminPhone, smtpHost, smtpPort })
 }
 
 function asObject(value: unknown): Partial<StoreSettings> {
@@ -214,8 +206,17 @@ export async function saveStoreSettings(
     bank_discount: next.bankDiscount,
   }
   try {
-    const withConfig = { ...payment, config: next }
-    await getSettingsRow()
+    const row = await getSettingsRow()
+    const previous = asObject(row.config)
+    const withConfig = {
+      ...payment,
+      config: {
+        ...next,
+        ...('_contactMessages' in previous
+          ? { _contactMessages: previous._contactMessages }
+          : {}),
+      },
+    }
     const updated = await getSupabase()
       .from('store_settings')
       .update(withConfig)
