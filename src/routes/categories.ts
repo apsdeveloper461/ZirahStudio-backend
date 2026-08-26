@@ -26,7 +26,64 @@ function slugify(value: string) {
     .replace(/(^-|-$)/g, '')
 }
 
-function mapRow(row: CategoryRow, all: CategoryRow[]) {
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => String(item)).filter(Boolean)
+}
+
+function unique(list: string[]) {
+  return [...new Set(list.map((item) => item.trim()).filter(Boolean))]
+}
+
+function readProductCategoryIds(row: { category_id?: string | null; sizes?: unknown }) {
+  const fromSizes =
+    row.sizes && typeof row.sizes === 'object' && !Array.isArray(row.sizes)
+      ? asStringArray((row.sizes as { category_ids?: unknown }).category_ids)
+      : []
+  return unique([row.category_id || '', ...fromSizes])
+}
+
+async function productCountByCategory(all: CategoryRow[]) {
+  const { data, error } = await getSupabase()
+    .from('products')
+    .select('id, category_id, sizes')
+
+  if (error) throw error
+
+  const direct = new Map<string, Set<string>>()
+  for (const row of data ?? []) {
+    const productId = String((row as { id: string }).id)
+    const ids = readProductCategoryIds(row as { category_id?: string | null; sizes?: unknown })
+    for (const id of ids) {
+      if (!direct.has(id)) direct.set(id, new Set())
+      direct.get(id)!.add(productId)
+    }
+  }
+
+  const children = new Map<string, string[]>()
+  for (const row of all) {
+    if (!row.parent_id) continue
+    const list = children.get(row.parent_id) || []
+    list.push(row.id)
+    children.set(row.parent_id, list)
+  }
+
+  const counts = new Map<string, number>()
+  for (const row of all) {
+    if (row.parent_id) {
+      counts.set(row.id, direct.get(row.id)?.size || 0)
+      continue
+    }
+    const ids = new Set(direct.get(row.id) || [])
+    for (const childId of children.get(row.id) || []) {
+      for (const productId of direct.get(childId) || []) ids.add(productId)
+    }
+    counts.set(row.id, ids.size)
+  }
+  return counts
+}
+
+function mapRow(row: CategoryRow, all: CategoryRow[], counts?: Map<string, number>) {
   const parent = all.find((item) => item.id === row.parent_id)
   return {
     id: row.id,
@@ -43,6 +100,7 @@ function mapRow(row: CategoryRow, all: CategoryRow[]) {
     sort_order: row.sort_order,
     created_at: row.created_at,
     subcategories: all.filter((item) => item.parent_id === row.id).length,
+    product_count: counts?.get(row.id) ?? 0,
   }
 }
 
@@ -60,6 +118,7 @@ async function loadAll() {
 router.get('/', async (req, res) => {
   try {
     const all = await loadAll()
+    const counts = await productCountByCategory(all)
     const type = String(req.query.type || 'all')
     const status = String(req.query.status || '')
 
@@ -68,7 +127,7 @@ router.get('/', async (req, res) => {
     if (type === 'sub') rows = all.filter((item) => item.parent_id)
     if (status) rows = rows.filter((item) => item.status === status)
 
-    res.json({ items: rows.map((row) => mapRow(row, all)) })
+    res.json({ items: rows.map((row) => mapRow(row, all, counts)) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to load categories'
     res.status(500).json({ error: message })
@@ -117,12 +176,13 @@ router.post('/bulk', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const all = await loadAll()
+    const counts = await productCountByCategory(all)
     const row = all.find((item) => item.id === req.params.id)
     if (!row) {
       res.status(404).json({ error: 'Category not found' })
       return
     }
-    res.json({ item: mapRow(row, all) })
+    res.json({ item: mapRow(row, all, counts) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to load category'
     res.status(500).json({ error: message })
@@ -199,7 +259,8 @@ router.post('/', async (req, res) => {
     }
 
     const all = await loadAll()
-    res.status(201).json({ item: mapRow(data as CategoryRow, all) })
+    const counts = await productCountByCategory(all)
+    res.status(201).json({ item: mapRow(data as CategoryRow, all, counts) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to create category'
     res.status(500).json({ error: message })
@@ -239,7 +300,8 @@ router.patch('/:id', async (req, res) => {
     }
 
     const all = await loadAll()
-    res.json({ item: mapRow(data as CategoryRow, all) })
+    const counts = await productCountByCategory(all)
+    res.json({ item: mapRow(data as CategoryRow, all, counts) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to update category'
     res.status(500).json({ error: message })
