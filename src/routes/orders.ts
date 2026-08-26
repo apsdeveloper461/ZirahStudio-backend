@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { getCustomerFromRequest } from '../lib/customer.js'
+import { sendOrderConfirmationEmail } from '../lib/order-email.js'
 import { hashPassword, lastSixDigits } from '../lib/password.js'
 import { getSupabase } from '../lib/supabase.js'
 import { loadStoreSettings } from '../lib/store-settings.js'
@@ -402,8 +403,33 @@ router.post('/', async (req, res) => {
     }
 
     const itemsMap = await loadOrderItems([order.id])
+    const created = mapOrder(order, itemsMap.get(order.id) || [])
+
+    try {
+      await sendOrderConfirmationEmail(
+        {
+          orderNumber: String(created.orderNumber || orderNumber),
+          customerName: name,
+          email,
+          phone,
+          address,
+          city,
+          paymentMethod,
+          subtotal,
+          shipping,
+          discount,
+          total,
+          items: created.items,
+          accountCreated,
+        },
+        store,
+      )
+    } catch (mailError) {
+      console.error('Order confirmation email failed:', mailError)
+    }
+
     res.status(201).json({
-      item: mapOrder(order, itemsMap.get(order.id) || []),
+      item: created,
       accountCreated,
       email,
       passwordHint: accountCreated ? passwordHint : '',
