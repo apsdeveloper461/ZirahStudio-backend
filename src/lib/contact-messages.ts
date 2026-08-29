@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readDataJson, writeDataJson } from './data-file.js'
-import { getSettingsRow } from './store-settings.js'
-import { getSupabase } from './supabase.js'
+import { getStorageBucket, getSupabase } from './supabase.js'
 
 export type ContactMessage = {
   id: string
@@ -17,6 +16,7 @@ export type ContactMessage = {
 }
 
 const FILE_NAME = 'contact-messages.json'
+const STORAGE_PATH = 'app-data/contact-messages.json'
 
 export const SUBJECT_LABELS: Record<string, string> = {
   order: 'Order help',
@@ -29,7 +29,34 @@ export const SUBJECT_LABELS: Record<string, string> = {
 
 function asMessages(value: unknown): ContactMessage[] {
   if (!Array.isArray(value)) return []
-  return value.filter((item) => item && typeof item === 'object') as ContactMessage[]
+  return value.filter(
+    (item): item is ContactMessage =>
+      Boolean(
+        item &&
+          typeof item === 'object' &&
+          'id' in item &&
+          'email' in item &&
+          'message' in item,
+      ),
+  )
+}
+
+function mergeMessages(...lists: ContactMessage[][]) {
+  const map = new Map<string, ContactMessage>()
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item?.id) continue
+      const prev = map.get(item.id)
+      if (!prev) {
+        map.set(item.id, item)
+        continue
+      }
+      const newer = item.createdAt > prev.createdAt
+      const replied = item.status === 'Replied' && prev.status !== 'Replied'
+      if (newer || replied) map.set(item.id, item)
+    }
+  }
+  return [...map.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 function readFileItems(): ContactMessage[] {
@@ -58,47 +85,48 @@ function mapRow(row: Record<string, unknown>): ContactMessage {
   }
 }
 
-async function readSettingsItems(): Promise<ContactMessage[] | null> {
-  try {
-    const row = await getSettingsRow()
-    const config = row?.config
-    if (!config || typeof config !== 'object') return []
-    return asMessages((config as { _contactMessages?: unknown })._contactMessages)
-  } catch {
-    return null
-  }
-}
-
-async function writeSettingsItems(items: ContactMessage[]) {
-  const row = await getSettingsRow()
-  const config =
-    row?.config && typeof row.config === 'object' && !Array.isArray(row.config)
-      ? (row.config as Record<string, unknown>)
-      : {}
-  const { error } = await getSupabase()
-    .from('store_settings')
-    .update({ config: { ...config, _contactMessages: items } })
-    .eq('id', 1)
-  if (error) throw error
-}
-
-export async function listContactMessages(): Promise<ContactMessage[]> {
+async function readTableItems(): Promise<ContactMessage[]> {
   try {
     const { data, error } = await getSupabase()
       .from('contact_messages')
       .select('*')
       .order('created_at', { ascending: false })
-    if (!error && data) return data.map((row) => mapRow(row as Record<string, unknown>))
+    if (error || !data) return []
+    return data.map((row) => mapRow(row as Record<string, unknown>))
   } catch {
-    // table may not exist yet
+    return []
   }
+}
 
-  const fromSettings = await readSettingsItems()
-  if (fromSettings) {
-    return [...fromSettings].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+async function readStorageItems(): Promise<ContactMessage[]> {
+  try {
+    const { data, error } = await getSupabase()
+      .storage.from(getStorageBucket())
+      .download(STORAGE_PATH)
+    if (error || !data) return []
+    return asMessages(JSON.parse(await data.text()))
+  } catch {
+    return []
   }
+}
 
-  return readFileItems().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+async function writeStorageItems(items: ContactMessage[]) {
+  const { error } = await getSupabase()
+    .storage.from(getStorageBucket())
+    .upload(STORAGE_PATH, Buffer.from(JSON.stringify(items, null, 2)), {
+      contentType: 'application/json',
+      upsert: true,
+    })
+  if (error) throw error
+}
+
+export async function listContactMessages(): Promise<ContactMessage[]> {
+  const [table, stored, file] = await Promise.all([
+    readTableItems(),
+    readStorageItems(),
+    Promise.resolve(readFileItems()),
+  ])
+  return mergeMessages(table, stored, file)
 }
 
 export async function createContactMessage(input: {
@@ -134,20 +162,22 @@ export async function createContactMessage(input: {
       })
       .select('*')
       .single()
-    if (!error && data) return mapRow(data as Record<string, unknown>)
+    if (!error && data) {
+      const mapped = mapRow(data as Record<string, unknown>)
+      try {
+        await writeStorageItems(mergeMessages(await readStorageItems(), [mapped]))
+      } catch {
+        // table copy is enough if storage is unavailable
+      }
+      return mapped
+    }
   } catch {
-    // fall through
+    // fall through to storage
   }
 
-  try {
-    const current = (await readSettingsItems()) || []
-    await writeSettingsItems([item, ...current])
-    return item
-  } catch {
-    // fall through to file
-  }
-
-  writeFileItems([item, ...readFileItems()])
+  const next = mergeMessages(await readStorageItems(), readFileItems(), [item])
+  await writeStorageItems(next)
+  writeFileItems(next)
   return item
 }
 
@@ -160,30 +190,26 @@ export async function saveContactReply(id: string, reply: string): Promise<Conta
       .eq('id', id)
       .select('*')
       .single()
-    if (!error && data) return mapRow(data as Record<string, unknown>)
-  } catch {
-    // fall through
-  }
-
-  const patch = (items: ContactMessage[]) =>
-    items.map((item) =>
-      item.id === id ? { ...item, status: 'Replied' as const, reply, repliedAt } : item,
-    )
-
-  try {
-    const current = (await readSettingsItems()) || []
-    const next = patch(current)
-    const found = next.find((item) => item.id === id) || null
-    if (found) {
-      await writeSettingsItems(next)
-      return found
+    if (!error && data) {
+      const mapped = mapRow(data as Record<string, unknown>)
+      try {
+        const next = mergeMessages(await readStorageItems(), [mapped])
+        await writeStorageItems(next)
+      } catch {
+        // ignore
+      }
+      return mapped
     }
   } catch {
     // fall through
   }
 
-  const next = patch(readFileItems())
+  const next = mergeMessages(await readStorageItems(), readFileItems()).map((item) =>
+    item.id === id ? { ...item, status: 'Replied' as const, reply, repliedAt } : item,
+  )
   const found = next.find((item) => item.id === id) || null
-  if (found) writeFileItems(next)
+  if (!found) return null
+  await writeStorageItems(next)
+  writeFileItems(next)
   return found
 }

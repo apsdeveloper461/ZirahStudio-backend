@@ -206,17 +206,8 @@ export async function saveStoreSettings(
     bank_discount: next.bankDiscount,
   }
   try {
-    const row = await getSettingsRow()
-    const previous = asObject(row.config)
-    const withConfig = {
-      ...payment,
-      config: {
-        ...next,
-        ...('_contactMessages' in previous
-          ? { _contactMessages: previous._contactMessages }
-          : {}),
-      },
-    }
+    const withConfig = { ...payment, config: next }
+    await getSettingsRow()
     const updated = await getSupabase()
       .from('store_settings')
       .update(withConfig)

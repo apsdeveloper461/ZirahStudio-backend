@@ -568,6 +568,7 @@ router.get('/', async (req, res) => {
       )
       return {
         ...item,
+        reviews_list: [...(item.fake_reviews || []), ...(realByProduct.get(item.id) || [])],
         avg_rating: stats.rating,
         review_total: stats.review_total,
       }

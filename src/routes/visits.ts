@@ -105,9 +105,13 @@ router.post('/', async (req, res) => {
       created_at: new Date().toISOString(),
     }
     writeFileVisit(saved)
-    const { error } = await getSupabase().from('site_visits').insert(row)
-    if (error && !missingTable(error)) {
-      console.error('site_visits insert failed:', error.message)
+    try {
+      const { error } = await getSupabase().from('site_visits').insert(row)
+      if (error && !missingTable(error) && !/fetch failed/i.test(error.message || '')) {
+        console.error('site_visits insert failed:', error.message)
+      }
+    } catch {
+      // Local file already saved. Supabase can be down or missing the table.
     }
     res.status(201).json({ ok: true })
   } catch (error) {
