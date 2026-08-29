@@ -81,7 +81,7 @@ router.post('/:id/reply', async (req, res) => {
     const store = await loadStoreSettings()
     const sent = await sendContactReplyEmail(current, reply, store)
     if (!sent) {
-      res.status(500).json({ error: 'Could not send email. Check Resend settings.' })
+      res.status(500).json({ error: 'Could not send email. Check SMTP settings.' })
       return
     }
 

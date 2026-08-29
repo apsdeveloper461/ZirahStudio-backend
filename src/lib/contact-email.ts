@@ -64,7 +64,7 @@ export async function sendContactReceivedEmail(item: ContactMessage, store: Stor
        <p style="margin:6px 0 0;font-size:16px;font-weight:700;color:#1a1a1a;">${escapeHtml(item.subjectLabel)}</p>
        <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#4b5563;white-space:pre-wrap;">${escapeHtml(item.message)}</p>
      </div>
-     <p style="margin:0;font-size:13px;color:#6b7280;">Please keep this email. We will write back from noreply@femalebazaar.com.</p>`,
+     <p style="margin:0;font-size:13px;color:#6b7280;">Please keep this email. We will write back from femalebazaar06@gmail.com.</p>`,
   )
   return sendEmail({
     to: item.email,
