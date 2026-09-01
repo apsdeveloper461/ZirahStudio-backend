@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { getCustomerFromRequest } from '../lib/customer.js'
-import { sendOrderConfirmationEmail } from '../lib/order-email.js'
+import { sendAdminOrderEmail, sendOrderConfirmationEmail } from '../lib/order-email.js'
 import { hashPassword, lastSixDigits } from '../lib/password.js'
 import { getSupabase } from '../lib/supabase.js'
 import { loadStoreSettings } from '../lib/store-settings.js'
@@ -406,24 +406,23 @@ router.post('/', async (req, res) => {
     const created = mapOrder(order, itemsMap.get(order.id) || [])
 
     try {
-      await sendOrderConfirmationEmail(
-        {
-          orderNumber: String(created.orderNumber || orderNumber),
-          customerName: name,
-          email,
-          phone,
-          address,
-          city,
-          paymentMethod,
-          subtotal,
-          shipping,
-          discount,
-          total,
-          items: created.items,
-          accountCreated,
-        },
-        store,
-      )
+      const payload = {
+        orderNumber: String(created.orderNumber || orderNumber),
+        customerName: name,
+        email,
+        phone,
+        address,
+        city,
+        paymentMethod,
+        subtotal,
+        shipping,
+        discount,
+        total,
+        items: created.items,
+        accountCreated,
+      }
+      await sendOrderConfirmationEmail(payload, store)
+      await sendAdminOrderEmail(payload, store)
     } catch (mailError) {
       console.error('Order confirmation email failed:', mailError)
     }
