@@ -21,6 +21,7 @@ function paymentFrom(settings: StoreSettings) {
 
 router.get('/', async (_req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store')
     const item = await loadStoreSettings()
     res.json({ item })
   } catch (error) {
@@ -31,6 +32,7 @@ router.get('/', async (_req, res) => {
 
 router.get('/public', async (_req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store')
     const item = publicSettings(await loadStoreSettings())
     res.json({ item })
   } catch (error) {

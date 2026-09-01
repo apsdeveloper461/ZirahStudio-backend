@@ -1,7 +1,8 @@
 import { readDataJson, writeDataJson } from './data-file.js'
-import { getSupabase } from './supabase.js'
+import { getStorageBucket, getSupabase } from './supabase.js'
 
 const FILE_NAME = 'store-config.json'
+const STORAGE_PATH = 'settings/store-config.json'
 
 export type StoreSettings = {
   siteName: string
@@ -119,10 +120,52 @@ function writeFileConfig(value: StoreSettings) {
 }
 
 function asObject(value: unknown): Partial<StoreSettings> {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Partial<StoreSettings>
+  let next = value
+  if (typeof next === 'string') {
+    try {
+      next = JSON.parse(next)
+    } catch {
+      return {}
+    }
+  }
+  if (next && typeof next === 'object' && !Array.isArray(next)) {
+    return next as Partial<StoreSettings>
   }
   return {}
+}
+
+function withNumbers(settings: StoreSettings): StoreSettings {
+  return {
+    ...settings,
+    bankDiscount: Number(settings.bankDiscount || 0),
+    defaultShip: Number(settings.defaultShip || 0),
+    freeShipMin: Number(settings.freeShipMin || 0),
+    taxRate: Number(settings.taxRate || 0),
+  }
+}
+
+async function readRemoteConfig(): Promise<Partial<StoreSettings>> {
+  try {
+    const { data, error } = await getSupabase()
+      .storage
+      .from(getStorageBucket())
+      .download(STORAGE_PATH)
+    if (error || !data) return {}
+    return asObject(JSON.parse(await data.text()))
+  } catch {
+    return {}
+  }
+}
+
+async function writeRemoteConfig(value: StoreSettings) {
+  const { error } = await getSupabase()
+    .storage
+    .from(getStorageBucket())
+    .upload(STORAGE_PATH, Buffer.from(JSON.stringify(value)), {
+      contentType: 'application/json',
+      upsert: true,
+    })
+  if (error) throw new Error(error.message || 'Could not save settings')
 }
 
 export function publicSettings(settings: StoreSettings) {
@@ -149,8 +192,8 @@ export function publicSettings(settings: StoreSettings) {
     bankAccountNumber: settings.bankAccountNumber,
     bankAccountHolder: settings.bankAccountHolder,
     bankDiscount: settings.bankDiscount,
-    defaultShip: settings.defaultShip,
-    freeShipMin: settings.freeShipMin,
+    defaultShip: Number(settings.defaultShip || 0),
+    freeShipMin: Number(settings.freeShipMin || 0),
     taxOn: settings.taxOn,
     taxRate: settings.taxRate,
     facebook: settings.facebook || defaultSettings.facebook,
@@ -172,21 +215,23 @@ export async function getSettingsRow() {
 
 export async function loadStoreSettings(): Promise<StoreSettings> {
   const file = readFileConfig()
+  const remote = await readRemoteConfig()
   try {
     const row = await getSettingsRow()
-    return {
+    return withNumbers({
       ...defaultSettings,
       ...file,
       ...asObject(row.config),
+      ...remote,
       codEnabled: row.cod_enabled !== false,
       bankEnabled: row.bank_enabled !== false,
       bankName: row.bank_name || '',
       bankAccountNumber: row.bank_account_number || '',
       bankAccountHolder: row.bank_account_holder || '',
       bankDiscount: Number(row.bank_discount || 150),
-    }
+    })
   } catch {
-    return { ...defaultSettings, ...file }
+    return withNumbers({ ...defaultSettings, ...file, ...remote })
   }
 }
 
@@ -194,7 +239,11 @@ export async function saveStoreSettings(
   patch: Partial<StoreSettings>,
 ): Promise<StoreSettings> {
   const current = await loadStoreSettings()
-  const next: StoreSettings = { ...current, ...patch, storeCountry: 'Pakistan' }
+  const next: StoreSettings = withNumbers({
+    ...current,
+    ...patch,
+    storeCountry: 'Pakistan',
+  })
   writeFileConfig(next)
 
   const payment: Record<string, unknown> = {
@@ -205,20 +254,31 @@ export async function saveStoreSettings(
     bank_account_holder: next.bankAccountHolder,
     bank_discount: next.bankDiscount,
   }
+
   try {
-    const withConfig = { ...payment, config: next }
+    await writeRemoteConfig(next)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not save settings'
+    console.error('Store settings storage save failed:', message)
+    throw new Error(message)
+  }
+
+  try {
     await getSettingsRow()
     const updated = await getSupabase()
       .from('store_settings')
-      .update(withConfig)
+      .update({ ...payment, config: next })
       .eq('id', 1)
-      .select('*')
+      .select('id')
       .single()
     if (updated.error) {
       await getSupabase().from('store_settings').update(payment).eq('id', 1)
     }
-  } catch {
-    // File copy is already saved if the database is unavailable.
+  } catch (error) {
+    console.error(
+      'store_settings row save failed:',
+      error instanceof Error ? error.message : error,
+    )
   }
   return next
 }
