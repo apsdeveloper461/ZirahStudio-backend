@@ -159,9 +159,9 @@ function readPack(value: unknown): { pack_qty: number | null; pack_display: 'uni
   }
 }
 
-function readSocialContent(value: unknown): string {
+function readSizesText(value: unknown, key: 'social_content' | 'ads_content'): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
-  return String((value as { social_content?: unknown }).social_content || '').trim()
+  return String((value as Record<string, unknown>)[key] || '').trim()
 }
 
 function linksForIds(ids: string[], all: CategoryJoin[]) {
@@ -289,7 +289,8 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
   const imageUrl = row.image_url || images[0] || null
   const sizeGroups = asSizeGroups(row.sizes)
   const pack = readPack(row.sizes)
-  const socialContent = readSocialContent(row.sizes)
+  const socialContent = readSizesText(row.sizes, 'social_content')
+  const adsContent = readSizesText(row.sizes, 'ads_content')
   const videos = asVideos((row as ProductRow & { videos?: unknown }).videos, row.video_url)
 
   return {
@@ -326,6 +327,7 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
     pack_qty: pack.pack_qty,
     pack_display: pack.pack_display,
     social_content: socialContent,
+    ads_content: adsContent,
     colors: asColors(row.colors),
     features: asStringArray(row.features),
     highlights: asStringArray(row.highlights),
@@ -468,7 +470,8 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
     pack_qty: body?.pack_qty,
     pack_display: body?.pack_display,
   })
-  const socialContent = String(body?.social_content || '').trim().slice(0, 4000)
+  const socialContent = String(body?.social_content || '').trim().slice(0, 8000)
+  const adsContent = String(body?.ads_content || '').trim().slice(0, 8000)
 
   const payload: Record<string, unknown> = {
     name,
@@ -495,6 +498,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
         ? { pack_qty: pack.pack_qty, pack_display: pack.pack_display }
         : {}),
       ...(socialContent ? { social_content: socialContent } : {}),
+      ...(adsContent ? { ads_content: adsContent } : {}),
     },
     colors: asColors(body?.colors),
     features: asStringArray(body?.features),
