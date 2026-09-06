@@ -66,6 +66,7 @@ function mapOrder(
       color: String(item.color || ''),
       price: Number(item.price || 0),
       qty: Number(item.qty || 1),
+      dropshipUrl: String(item.dropship_url || ''),
     })),
   }
 }
@@ -90,6 +91,41 @@ async function loadOrderItems(orderIds: string[]) {
   return map
 }
 
+function readDropshipUrl(sizes: unknown) {
+  if (!sizes || typeof sizes !== 'object' || Array.isArray(sizes)) return ''
+  return String((sizes as { dropship_url?: unknown }).dropship_url || '').trim()
+}
+
+async function attachDropship(items: Record<string, unknown>[]) {
+  const ids = [
+    ...new Set(items.map((item) => String(item.product_id || '')).filter(Boolean)),
+  ]
+  if (!ids.length) return items
+  const { data } = await getSupabase().from('products').select('id, sizes').in('id', ids)
+  const urls = new Map<string, string>()
+  for (const row of data || []) {
+    const url = readDropshipUrl((row as { sizes?: unknown }).sizes)
+    if (url) urls.set(String((row as { id: string }).id), url)
+  }
+  return items.map((item) => ({
+    ...item,
+    dropship_url: urls.get(String(item.product_id || '')) || '',
+  }))
+}
+
+async function loadAdminOrderItems(orderIds: string[]) {
+  const map = await loadOrderItems(orderIds)
+  const withLinks = await attachDropship([...map.values()].flat())
+  const byId = new Map<string, Record<string, unknown>[]>()
+  for (const item of withLinks) {
+    const orderId = String(item.order_id || '')
+    const list = byId.get(orderId) || []
+    list.push(item)
+    byId.set(orderId, list)
+  }
+  return byId
+}
+
 router.get('/', async (_req, res) => {
   try {
     const { data, error } = await getSupabase()
@@ -97,7 +133,7 @@ router.get('/', async (_req, res) => {
       .select('*')
       .order('created_at', { ascending: false })
     if (error) throw error
-    const itemsMap = await loadOrderItems((data || []).map((row) => row.id))
+    const itemsMap = await loadAdminOrderItems((data || []).map((row) => row.id))
     const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
     res.json({
       items: (data || []).map((row) =>
@@ -479,7 +515,7 @@ router.patch('/:id/verify', async (req, res) => {
       .single()
     if (error) throw error
 
-    const itemsMap = await loadOrderItems([data.id])
+    const itemsMap = await loadAdminOrderItems([data.id])
     const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
     res.json({ item: mapOrder(data, itemsMap.get(data.id) || [], profitOf(finance, data.id)) })
   } catch (error) {
@@ -584,7 +620,7 @@ router.patch('/:id', async (req, res) => {
       )
     }
 
-    const itemsMap = await loadOrderItems([data.id])
+    const itemsMap = await loadAdminOrderItems([data.id])
     const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
     res.json({ item: mapOrder(data, itemsMap.get(data.id) || [], profitOf(finance, data.id)) })
   } catch (error) {

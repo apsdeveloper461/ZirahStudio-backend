@@ -159,7 +159,7 @@ function readPack(value: unknown): { pack_qty: number | null; pack_display: 'uni
   }
 }
 
-function readSizesText(value: unknown, key: 'social_content' | 'ads_content'): string {
+function readSizesText(value: unknown, key: 'social_content' | 'ads_content' | 'dropship_url'): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
   return String((value as Record<string, unknown>)[key] || '').trim()
 }
@@ -291,6 +291,7 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
   const pack = readPack(row.sizes)
   const socialContent = readSizesText(row.sizes, 'social_content')
   const adsContent = readSizesText(row.sizes, 'ads_content')
+  const dropshipUrl = readSizesText(row.sizes, 'dropship_url')
   const videos = asVideos((row as ProductRow & { videos?: unknown }).videos, row.video_url)
 
   return {
@@ -328,6 +329,7 @@ function mapRow(row: ProductRow, parents: CategoryJoin[]) {
     pack_display: pack.pack_display,
     social_content: socialContent,
     ads_content: adsContent,
+    dropship_url: dropshipUrl,
     colors: asColors(row.colors),
     features: asStringArray(row.features),
     highlights: asStringArray(row.highlights),
@@ -472,6 +474,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
   })
   const socialContent = String(body?.social_content || '').trim().slice(0, 8000)
   const adsContent = String(body?.ads_content || '').trim().slice(0, 8000)
+  const dropshipUrl = String(body?.dropship_url || '').trim().slice(0, 2000)
 
   const payload: Record<string, unknown> = {
     name,
@@ -499,6 +502,7 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
         : {}),
       ...(socialContent ? { social_content: socialContent } : {}),
       ...(adsContent ? { ads_content: adsContent } : {}),
+      ...(dropshipUrl ? { dropship_url: dropshipUrl } : {}),
     },
     colors: asColors(body?.colors),
     features: asStringArray(body?.features),
@@ -528,6 +532,18 @@ function payloadFromBody(body: Record<string, unknown>, isCreate = false) {
   }
 
   return payload
+}
+
+function isAdminRequest(req: { query?: Record<string, unknown> }) {
+  return String(req.query?.admin || '') === '1'
+}
+
+function publicProduct<T extends Record<string, unknown>>(item: T) {
+  const next = { ...item }
+  delete next.dropship_url
+  delete next.social_content
+  delete next.ads_content
+  return next
 }
 
 router.get('/', async (req, res) => {
@@ -578,7 +594,9 @@ router.get('/', async (req, res) => {
       }
     })
 
-    res.json({ items: withReviews })
+    res.json({
+      items: isAdminRequest(req) ? withReviews : withReviews.map((item) => publicProduct(item)),
+    })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to load products'
     res.status(500).json({ error: message })
@@ -593,8 +611,8 @@ router.get('/:id', async (req, res) => {
       return
     }
 
-    const parents = await loadParents()
-    res.json({ item: await withSocial(row, parents) })
+    const item = await withSocial(row, parents)
+    res.json({ item: isAdminRequest(req) ? item : publicProduct(item) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to load product'
     res.status(500).json({ error: message })
