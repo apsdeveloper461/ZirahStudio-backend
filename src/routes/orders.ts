@@ -4,7 +4,7 @@ import { sendAdminOrderEmail, sendOrderConfirmationEmail } from '../lib/order-em
 import { hashPassword, lastSixDigits } from '../lib/password.js'
 import { getSupabase } from '../lib/supabase.js'
 import { loadStoreSettings } from '../lib/store-settings.js'
-import { quoteCoupon } from './coupons.js'
+import { loadFinance, markOrderDelivered, setOrderProfit } from '../lib/finance.js'
 
 const router = Router()
 const SHIPPING_FEE = 250
@@ -28,6 +28,7 @@ function makeOrderNumber() {
 function mapOrder(
   row: Record<string, unknown>,
   items: Record<string, unknown>[] = [],
+  profit = 0,
 ) {
   return {
     id: row.id,
@@ -55,6 +56,7 @@ function mapOrder(
     trackingNumber: row.tracking_number || '',
     courier: row.courier || '',
     createdAt: row.created_at,
+    profit: Number(profit || 0),
     items: items.map((item) => ({
       id: String(item.id || ''),
       productId: String(item.product_id || ''),
@@ -66,6 +68,10 @@ function mapOrder(
       qty: Number(item.qty || 1),
     })),
   }
+}
+
+function profitOf(finance: Awaited<ReturnType<typeof loadFinance>>, orderId: string) {
+  return finance.orderProfits[orderId]?.amount || 0
 }
 
 async function loadOrderItems(orderIds: string[]) {
@@ -92,8 +98,11 @@ router.get('/', async (_req, res) => {
       .order('created_at', { ascending: false })
     if (error) throw error
     const itemsMap = await loadOrderItems((data || []).map((row) => row.id))
+    const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
     res.json({
-      items: (data || []).map((row) => mapOrder(row, itemsMap.get(row.id) || [])),
+      items: (data || []).map((row) =>
+        mapOrder(row, itemsMap.get(row.id) || [], profitOf(finance, row.id)),
+      ),
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not load orders'
@@ -115,7 +124,8 @@ router.get('/:id', async (req, res) => {
       return
     }
     const itemsMap = await loadOrderItems([data.id])
-    res.json({ item: mapOrder(data, itemsMap.get(data.id) || []) })
+    const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
+    res.json({ item: mapOrder(data, itemsMap.get(data.id) || [], profitOf(finance, data.id)) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not load order'
     res.status(500).json({ error: message })
@@ -470,7 +480,8 @@ router.patch('/:id/verify', async (req, res) => {
     if (error) throw error
 
     const itemsMap = await loadOrderItems([data.id])
-    res.json({ item: mapOrder(data, itemsMap.get(data.id) || []) })
+    const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
+    res.json({ item: mapOrder(data, itemsMap.get(data.id) || [], profitOf(finance, data.id)) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not verify payment'
     res.status(500).json({ error: message })
@@ -555,8 +566,27 @@ router.patch('/:id', async (req, res) => {
       .select('*')
       .single()
     if (error) throw error
+
+    const nextStatus = String(payload.status || data.status || current.data.status || '')
+    const delivered = nextStatus === 'Delivered'
+    if (req.body?.profit != null) {
+      await setOrderProfit({
+        orderId: String(data.id),
+        orderNumber: String(data.order_number || current.data.order_number || ''),
+        amount: req.body.profit,
+        delivered,
+      })
+    } else if (typeof req.body?.status === 'string') {
+      await markOrderDelivered(
+        String(data.id),
+        String(data.order_number || current.data.order_number || ''),
+        delivered,
+      )
+    }
+
     const itemsMap = await loadOrderItems([data.id])
-    res.json({ item: mapOrder(data, itemsMap.get(data.id) || []) })
+    const finance = await loadFinance().catch(() => ({ orderProfits: {}, adsSpend: [] }))
+    res.json({ item: mapOrder(data, itemsMap.get(data.id) || [], profitOf(finance, data.id)) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not update order'
     res.status(500).json({ error: message })
